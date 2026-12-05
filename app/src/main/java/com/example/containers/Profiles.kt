@@ -6,17 +6,14 @@ import androidx.webkit.WebViewFeature
 import java.io.File
 
 object Profiles {
-    private val REQUIRED = mapOf(
-        "MULTI_PROFILE" to WebViewFeature.MULTI_PROFILE,
-        "DOCUMENT_START_SCRIPT" to WebViewFeature.DOCUMENT_START_SCRIPT,
-        "REQUESTED_WITH_HEADER_ALLOW_LIST" to WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST,
+    private val REQUIRED = listOf(
+        WebViewFeature.MULTI_PROFILE,
+        WebViewFeature.DOCUMENT_START_SCRIPT,
     )
 
     fun name(id: Int) = "c$id"
 
-    fun missing() = REQUIRED.filterValues { !WebViewFeature.isFeatureSupported(it) }.keys.toList()
-
-    fun supported() = missing().isEmpty()
+    fun supported() = REQUIRED.all { WebViewFeature.isFeatureSupported(it) }
 
     fun delete(context: Context, id: Int) {
         if (!supported()) return
