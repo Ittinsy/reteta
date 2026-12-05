@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, master]
   pull_request:
-  workflow_dispatch:   # lets you start a build by hand from the Actions tab
+  workflow_dispatch:
 
 jobs:
   build:
@@ -18,11 +18,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # Installs the Android SDK command-line tools and accepts the licenses,
-      # so Gradle can download platform 35 / build-tools by itself.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
 
-      # The repo has no gradlew, so install Gradle directly (8.9 is what AGP 8.7 needs).
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
