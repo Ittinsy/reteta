@@ -62,9 +62,7 @@ class ContainerActivity : ComponentActivity() {
             return
         }
         if (!Profiles.supported()) {
-            val pkg = WebViewCompat.getCurrentWebViewPackage(this)
-            val text = "WebView ${pkg?.packageName} ${pkg?.versionName} missing: ${Profiles.missing().joinToString()}"
-            Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Missing: ${Profiles.missing().joinToString()}", Toast.LENGTH_LONG).show()
             finish()
             return
         }
