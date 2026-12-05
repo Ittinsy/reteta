@@ -18,6 +18,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -41,7 +42,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.webkit.ProfileStore
 import androidx.webkit.ScriptHandler
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.example.containers.data.Container
 import com.example.containers.data.ContainerStore
 import com.example.containers.data.Entry
@@ -71,11 +74,18 @@ class ContainerActivity : ComponentActivity() {
     private val tabs = mutableListOf<Tab>()
     private var cookies: CookieManager? = null
     private var geoRequest: Pair<String, GeolocationPermissions.Callback>? = null
+    private var chooser: ValueCallback<Array<Uri>>? = null
 
     private val locationPermission =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             geoRequest?.let { (origin, callback) -> callback.invoke(origin, result.values.any { it }, false) }
             geoRequest = null
+        }
+
+    private val fileChooser =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            chooser?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+            chooser = null
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -214,7 +224,11 @@ class ContainerActivity : ComponentActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             setSupportMultipleWindows(true)
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
         }
+        view.addJavascriptInterface(downloader.bridge, Downloader.BRIDGE)
         applyMode(tab)
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
@@ -256,19 +270,40 @@ class ContainerActivity : ComponentActivity() {
                 tabs.firstOrNull { it.view === window }?.let { closeTab(it) }
             }
 
+            override fun onShowFileChooser(
+                v: WebView,
+                callback: ValueCallback<Array<Uri>>,
+                params: WebChromeClient.FileChooserParams,
+            ): Boolean {
+                chooser?.onReceiveValue(null)
+                chooser = callback
+                return try {
+                    fileChooser.launch(params.createIntent())
+                    true
+                } catch (e: ActivityNotFoundException) {
+                    chooser = null
+                    false
+                }
+            }
+
             override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
                 askLocation(container, origin, callback)
             }
         }
         view.setDownloadListener { url, userAgent, disposition, mime, _ ->
-            downloader.start(
-                url,
-                userAgent.orEmpty(),
-                disposition.orEmpty(),
-                mime.orEmpty().ifBlank { "application/octet-stream" },
-                view.url.orEmpty(),
-                cookies?.getCookie(url).orEmpty(),
-            )
+            val type = mime.orEmpty().ifBlank { "application/octet-stream" }
+            when {
+                url.startsWith("blob:") -> downloader.blob(view, url, disposition.orEmpty(), type)
+                url.startsWith("data:") -> downloader.data(url, disposition.orEmpty(), type)
+                else -> downloader.start(
+                    url,
+                    userAgent.orEmpty(),
+                    disposition.orEmpty(),
+                    type,
+                    view.url.orEmpty(),
+                    cookies?.getCookie(url).orEmpty(),
+                )
+            }
         }
         view.setFindListener { ordinal, total, _ ->
             if (tab === current) findCount.text = if (total == 0) "0/0" else "${ordinal + 1}/$total"
@@ -279,10 +314,14 @@ class ContainerActivity : ComponentActivity() {
 
     private fun applyMode(tab: Tab) {
         val view = tab.view
+        val agent = Spoof.userAgent(WebSettings.getDefaultUserAgent(this), tab.desktop)
         view.settings.apply {
-            userAgentString = Spoof.userAgent(WebSettings.getDefaultUserAgent(this@ContainerActivity), tab.desktop)
+            userAgentString = agent
             useWideViewPort = tab.desktop
             loadWithOverviewMode = tab.desktop
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            WebSettingsCompat.setUserAgentMetadata(view.settings, Spoof.metadata(this, agent, tab.desktop))
         }
         tab.script?.remove()
         tab.script = WebViewCompat.addDocumentStartJavaScript(view, Spoof.script(this, container, tab.desktop), setOf("*"))

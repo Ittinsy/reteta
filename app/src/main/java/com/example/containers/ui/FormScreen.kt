@@ -48,6 +48,13 @@ fun FormScreen(
     var timezone by remember { mutableStateOf(initial.timezone) }
     var geo by remember { mutableStateOf(initial.geo) }
     var homepage by remember { mutableStateOf(initial.homepage) }
+    var canvas by remember { mutableStateOf(initial.canvas) }
+    var audio by remember { mutableStateOf(initial.audio) }
+    var rects by remember { mutableStateOf(initial.rects) }
+    var hardware by remember { mutableStateOf(initial.hardware) }
+    var worker by remember { mutableStateOf(initial.worker) }
+    var webrtc by remember { mutableStateOf(initial.webrtc) }
+    var dnt by remember { mutableStateOf(initial.dnt) }
 
     val countryOptions = remember {
         listOf(Option("custom", "Custom")) +
@@ -141,6 +148,20 @@ fun FormScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            ToggleRow("Canvas", canvas) { canvas = it }
+            ToggleRow("Audio", audio) { audio = it }
+            ToggleRow("Element size", rects) { rects = it }
+            ToggleRow("Hardware", hardware) { hardware = it }
+            ToggleRow("Worker", worker) { worker = it }
+            ToggleRow("Do Not Track", dnt) { dnt = it }
+            LabeledRow("WebRTC") {
+                SegButton("Allow", webrtc == "allow") { webrtc = "allow" }
+                Spacer(Modifier.width(8.dp))
+                SegButton("Filter", webrtc == "filter") { webrtc = "filter" }
+                Spacer(Modifier.width(8.dp))
+                SegButton("Block", webrtc == "block") { webrtc = "block" }
+            }
         }
 
         HorizontalDivider(color = Ec.BorderLight)
@@ -162,6 +183,13 @@ fun FormScreen(
                         timezone = timezone,
                         geo = geo,
                         homepage = homepage,
+                        canvas = canvas,
+                        audio = audio,
+                        rects = rects,
+                        hardware = hardware,
+                        worker = worker,
+                        webrtc = webrtc,
+                        dnt = dnt,
                     ),
                     count,
                 )
@@ -175,6 +203,15 @@ private fun LabeledRow(label: String, content: @Composable RowScope.() -> Unit) 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontSize = 14.sp, color = Ec.Muted, modifier = Modifier.width(110.dp))
         content()
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    LabeledRow(label) {
+        SegButton("On", value) { onChange(true) }
+        Spacer(Modifier.width(8.dp))
+        SegButton("Off", !value) { onChange(false) }
     }
 }
 

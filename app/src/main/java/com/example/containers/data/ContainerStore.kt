@@ -31,6 +31,13 @@ class ContainerStore(context: Context) {
                 homepage = j.optString("homepage"),
                 slot = j.optInt("slot"),
                 seed = j.optInt("seed"),
+                canvas = j.optBoolean("canvas", true),
+                audio = j.optBoolean("audio", true),
+                rects = j.optBoolean("rects", true),
+                hardware = j.optBoolean("hardware", true),
+                worker = j.optBoolean("worker", true),
+                webrtc = j.optString("webrtc"),
+                dnt = j.optBoolean("dnt", false),
             )
         )
     } catch (e: Exception) {
@@ -88,6 +95,13 @@ class ContainerStore(context: Context) {
             .put("homepage", c.homepage)
             .put("slot", c.slot)
             .put("seed", c.seed)
+            .put("canvas", c.canvas)
+            .put("audio", c.audio)
+            .put("rects", c.rects)
+            .put("hardware", c.hardware)
+            .put("worker", c.worker)
+            .put("webrtc", c.webrtc)
+            .put("dnt", c.dnt)
         cfgOf(c.id).writeText(j.toString(2))
     }
 
@@ -101,5 +115,12 @@ class ContainerStore(context: Context) {
         homepage = c.homepage.trim(),
         slot = c.slot,
         seed = c.seed,
+        canvas = c.canvas,
+        audio = c.audio,
+        rects = c.rects,
+        hardware = c.hardware,
+        worker = c.worker,
+        webrtc = if (c.webrtc == "filter" || c.webrtc == "block") c.webrtc else "allow",
+        dnt = c.dnt,
     )
 }

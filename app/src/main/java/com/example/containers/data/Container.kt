@@ -10,4 +10,11 @@ data class Container(
     val homepage: String = "",
     val slot: Int = 0,
     val seed: Int = 0,
+    val canvas: Boolean = true,
+    val audio: Boolean = true,
+    val rects: Boolean = true,
+    val hardware: Boolean = true,
+    val worker: Boolean = true,
+    val webrtc: String = "allow",
+    val dnt: Boolean = false,
 )
