@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Container Test</title>
+<style>
+  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; font-size: 14px; color: #303133; background: #fff; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  h2 { font-size: 15px; margin: 20px 0 8px; }
+  label { display: block; margin: 8px 0 2px; color: #606266; }
+  input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #dcdfe6; border-radius: 4px; font-size: 14px; }
+  button { margin: 8px 8px 0 0; padding: 8px 14px; border: 1px solid #dcdfe6; border-radius: 4px; background: #fff; font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; table-layout: fixed; }
+  td { border: 1px solid #ebeef5; padding: 6px; vertical-align: top; word-break: break-all; }
+  td:nth-child(1) { width: 34%; color: #606266; }
+  td:nth-child(3) { width: 52px; text-align: center; font-weight: 600; }
+  .pass { color: #67c23a; }
+  .fail { color: #f56c6c; }
+</style>
+</head>
+<body>
+<h1>Container Test</h1>
+
+<label for="tz">Expected time zone</label>
+<input id="tz" value="America/New_York" autocapitalize="off" autocorrect="off">
+<label for="lang">Expected language</label>
+<input id="lang" value="en-US" autocapitalize="off" autocorrect="off">
+<button id="run">Run checks</button>
+
+<h2>Time zone</h2>
+<table id="tzOut"></table>
+
+<h2>Language</h2>
+<table id="langOut"></table>
+
+<h2>User agent</h2>
+<table id="uaOut"></table>
+
+<h2>Worker (known gap, expected to show the device time zone)</h2>
+<table id="workerOut"></table>
+
+<h2>Isolation</h2>
+<p>Open this page in two containers. The visitor ID must differ between them, and must stay the same when you reopen the same container.</p>
+<table id="storeOut"></table>
+<button id="reset">Reset stored ID</button>
+
+<h2>Geolocation</h2>
+<table id="geoOut"></table>
+<button id="geo">Request location</button>
+
+<script>
+  function row(table, label, value, ok) {
+    var tr = document.createElement('tr');
+    var a = document.createElement('td');
+    var b = document.createElement('td');
+    var c = document.createElement('td');
+    a.textContent = label;
+    b.textContent = value;
+    if (ok !== undefined) {
+      c.textContent = ok ? 'PASS' : 'FAIL';
+      c.className = ok ? 'pass' : 'fail';
+    }
+    tr.appendChild(a);
+    tr.appendChild(b);
+    tr.appendChild(c);
+    table.appendChild(tr);
+  }
+
+  function clear(id) {
+    var t = document.getElementById(id);
+    t.textContent = '';
+    return t;
+  }
+
+  function zoneOffset(tz, date) {
+    var parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longOffset' }).formatToParts(date);
+    var name = parts.find(function (p) { return p.type === 'timeZoneName'; }).value;
+    var m = /GMT([+-])(\d{2}):(\d{2})/.exec(name);
+    if (!m) return 0;
+    return -(m[1] === '-' ? -1 : 1) * (parseInt(m[2], 10) * 60 + parseInt(m[3], 10));
+  }
+
+  function checkZone() {
+    var t = clear('tzOut');
+    var tz = document.getElementById('tz').value.trim();
+    try {
+      var now = new Date();
+      var jan = new Date(Date.UTC(2025, 0, 15, 12));
+      var jul = new Date(Date.UTC(2025, 6, 15, 12));
+      row(t, 'Intl time zone', Intl.DateTimeFormat().resolvedOptions().timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone === tz);
+      row(t, 'Offset now (min)', String(now.getTimezoneOffset()), now.getTimezoneOffset() === zoneOffset(tz, now));
+      row(t, 'Offset in January (min)', String(jan.getTimezoneOffset()), jan.getTimezoneOffset() === zoneOffset(tz, jan));
+      row(t, 'Offset in July (min)', String(jul.getTimezoneOffset()), jul.getTimezoneOffset() === zoneOffset(tz, jul));
+      var base = Date.UTC(2025, 5, 1, 12, 0);
+      var built = new Date(2025, 5, 1, 12, 0).getTime();
+      row(t, 'new Date(2025,5,1,12,0) as UTC', new Date(built).toISOString(), built === base + zoneOffset(tz, new Date(base)) * 60000);
+      var parsed = new Date('2025-06-01T12:00:00').getTime();
+      row(t, 'Parse 2025-06-01T12:00:00 as UTC', new Date(parsed).toISOString(), parsed === base + zoneOffset(tz, new Date(base)) * 60000);
+      row(t, 'Date.toString()', now.toString());
+      row(t, 'toLocaleString(en-US)', now.toLocaleString('en-US'));
+      row(t, 'Hours (local / UTC)', now.getHours() + ' / ' + now.getUTCHours());
+    } catch (e) {
+      row(t, 'Error', String(e), false);
+    }
+  }
+
+  function checkLang() {
+    var t = clear('langOut');
+    var lang = document.getElementById('lang').value.trim();
+    row(t, 'navigator.language', navigator.language, navigator.language === lang);
+    row(t, 'navigator.languages', JSON.stringify(navigator.languages), navigator.languages[0] === lang);
+    row(t, 'Intl default locale', new Intl.DateTimeFormat().resolvedOptions().locale);
+    row(t, 'Number format sample', (1234567.89).toLocaleString());
+    row(t, 'Accept-Language header', 'Not readable from page scripts. Check it with a header echo page.');
+  }
+
+  function checkUa() {
+    var t = clear('uaOut');
+    var ua = navigator.userAgent;
+    row(t, 'navigator.userAgent', ua);
+    row(t, 'No "wv" marker', String(!/; wv\)/.test(ua)), !/; wv\)/.test(ua));
+    row(t, 'No "Version/4.0"', String(ua.indexOf('Version/4.0') === -1), ua.indexOf('Version/4.0') === -1);
+    row(t, 'Reduced platform "Android 10; K"', String(ua.indexOf('Android 10; K') !== -1), ua.indexOf('Android 10; K') !== -1);
+    row(t, 'userAgentData brands', navigator.userAgentData ? JSON.stringify(navigator.userAgentData.brands) : 'Not available');
+  }
+
+  function checkWorker() {
+    var t = clear('workerOut');
+    try {
+      var src = 'postMessage([Intl.DateTimeFormat().resolvedOptions().timeZone, new Date().getTimezoneOffset(), navigator.language])';
+      var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+      var w = new Worker(url);
+      w.onmessage = function (e) {
+        row(t, 'Worker time zone', e.data[0]);
+        row(t, 'Worker offset (min)', String(e.data[1]));
+        row(t, 'Worker language', e.data[2]);
+        w.terminate();
+        URL.revokeObjectURL(url);
+      };
+      w.onerror = function () { row(t, 'Worker', 'Could not start'); };
+    } catch (e) {
+      row(t, 'Worker', String(e));
+    }
+  }
+
+  function readCookie(name) {
+    var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+    return m ? m[1] : null;
+  }
+
+  function newId() {
+    var a = new Uint8Array(6);
+    crypto.getRandomValues(a);
+    return Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  }
+
+  function checkStore() {
+    var t = clear('storeOut');
+    var fromLs = null;
+    try { fromLs = localStorage.getItem('tid'); } catch (e) { row(t, 'localStorage', String(e), false); }
+    var fromCookie = readCookie('tid');
+    var id = fromLs || fromCookie;
+    var first = !id;
+    if (first) id = newId();
+    try { localStorage.setItem('tid', id); } catch (e) {}
+    document.cookie = 'tid=' + id + '; max-age=31536000; path=/; SameSite=Lax';
+    row(t, 'Visitor ID', id);
+    row(t, 'Created on this visit', String(first));
+    row(t, 'localStorage value', String(localStorage.getItem('tid')));
+    row(t, 'Cookie value', String(readCookie('tid')));
+  }
+
+  function checkGeo() {
+    var t = clear('geoOut');
+    row(t, 'Status', 'Requesting...');
+    navigator.geolocation.getCurrentPosition(function (p) {
+      t.textContent = '';
+      row(t, 'Result', 'Allowed: ' + p.coords.latitude.toFixed(3) + ', ' + p.coords.longitude.toFixed(3));
+    }, function (e) {
+      t.textContent = '';
+      row(t, 'Result', 'Denied or failed (code ' + e.code + '): ' + e.message);
+    }, { timeout: 15000 });
+  }
+
+  function runAll() {
+    checkZone();
+    checkLang();
+    checkUa();
+    checkWorker();
+  }
+
+  document.getElementById('run').onclick = runAll;
+  document.getElementById('reset').onclick = function () {
+    try { localStorage.removeItem('tid'); } catch (e) {}
+    document.cookie = 'tid=; max-age=0; path=/';
+    checkStore();
+  };
+  document.getElementById('geo').onclick = checkGeo;
+  runAll();
+  checkStore();
+</script>
+</body>
+</html>
