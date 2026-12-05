@@ -31,7 +31,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.ProfileStore
-import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import com.example.containers.data.Container
 import com.example.containers.data.ContainerStore
@@ -62,7 +61,7 @@ class ContainerActivity : ComponentActivity() {
             return
         }
         if (!Profiles.supported()) {
-            Toast.makeText(this, "Missing: ${Profiles.missing().joinToString()}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "This WebView version does not support containers", Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -83,7 +82,6 @@ class ContainerActivity : ComponentActivity() {
             domStorageEnabled = true
             userAgentString = Spoof.userAgent(WebSettings.getDefaultUserAgent(this@ContainerActivity))
         }
-        WebSettingsCompat.setRequestedWithHeaderOriginAllowList(view.settings, emptySet())
         WebViewCompat.addDocumentStartJavaScript(view, Spoof.script(this, container), setOf("*"))
 
         val bar = addressBar(view)
