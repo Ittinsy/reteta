@@ -9,12 +9,16 @@
   h1 { font-size: 18px; margin: 0 0 12px; }
   h2 { font-size: 15px; margin: 20px 0 8px; }
   label { display: block; margin: 8px 0 2px; color: #606266; }
-  input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #dcdfe6; border-radius: 4px; font-size: 14px; }
+  input, textarea { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #dcdfe6; border-radius: 4px; font-size: 14px; font-family: inherit; }
+  textarea { height: 110px; font-family: monospace; font-size: 12px; }
   button { margin: 8px 8px 0 0; padding: 8px 14px; border: 1px solid #dcdfe6; border-radius: 4px; background: #fff; font-size: 14px; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; table-layout: fixed; }
   td { border: 1px solid #ebeef5; padding: 6px; vertical-align: top; word-break: break-all; }
   td:nth-child(1) { width: 34%; color: #606266; }
   td:nth-child(3) { width: 52px; text-align: center; font-weight: 600; }
+  #cmpOut td:nth-child(1) { width: 28%; }
+  #cmpOut td:nth-child(2), #cmpOut td:nth-child(3) { width: auto; text-align: left; font-weight: 400; }
+  #cmpOut td:nth-child(4) { width: 56px; text-align: center; font-weight: 600; }
   .pass { color: #67c23a; }
   .fail { color: #f56c6c; }
 </style>
@@ -37,6 +41,10 @@
 <h2>User agent</h2>
 <table id="uaOut"></table>
 
+<h2>Fingerprint</h2>
+<p>Open in two containers: every value here must differ between them. Reopen the same container: every value must stay the same. The two repeat rows must always match.</p>
+<table id="fpOut"></table>
+
 <h2>Worker (known gap, expected to show the device time zone)</h2>
 <table id="workerOut"></table>
 
@@ -49,7 +57,20 @@
 <table id="geoOut"></table>
 <button id="geo">Request location</button>
 
+<h2>Compare two browsers</h2>
+<p>1. In browser A, press Copy report. 2. In browser B, paste it below and press Compare.</p>
+<button id="copy">Copy report</button>
+<label for="mine">This browser</label>
+<textarea id="mine" readonly></textarea>
+<label for="other">Paste the other browser report here</label>
+<textarea id="other" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+<button id="cmp">Compare</button>
+<p id="cmpSum"></p>
+<table id="cmpOut"></table>
+
 <script>
+  var data = {};
+
   function row(table, label, value, ok) {
     var tr = document.createElement('tr');
     var a = document.createElement('td');
@@ -65,11 +86,16 @@
     tr.appendChild(b);
     tr.appendChild(c);
     table.appendChild(tr);
+    data[table.id.replace('Out', '') + ' / ' + label] = String(value);
   }
 
   function clear(id) {
     var t = document.getElementById(id);
     t.textContent = '';
+    var p = id.replace('Out', '') + ' / ';
+    Object.keys(data).forEach(function (k) {
+      if (k.indexOf(p) === 0) delete data[k];
+    });
     return t;
   }
 
@@ -97,8 +123,8 @@
       row(t, 'new Date(2025,5,1,12,0) as UTC', new Date(built).toISOString(), built === base + zoneOffset(tz, new Date(base)) * 60000);
       var parsed = new Date('2025-06-01T12:00:00').getTime();
       row(t, 'Parse 2025-06-01T12:00:00 as UTC', new Date(parsed).toISOString(), parsed === base + zoneOffset(tz, new Date(base)) * 60000);
-      row(t, 'Date.toString()', now.toString());
-      row(t, 'toLocaleString(en-US)', now.toLocaleString('en-US'));
+      row(t, 'Date.toString()', now.toString().replace(/:\d\d(?= GMT)/, ''));
+      row(t, 'toLocaleString(en-US)', now.toLocaleString('en-US', { hour: 'numeric', minute: 'numeric', year: 'numeric', month: 'numeric', day: 'numeric' }));
       row(t, 'Hours (local / UTC)', now.getHours() + ' / ' + now.getUTCHours());
     } catch (e) {
       row(t, 'Error', String(e), false);
@@ -125,16 +151,84 @@
     row(t, 'userAgentData brands', navigator.userAgentData ? JSON.stringify(navigator.userAgentData.brands) : 'Not available');
   }
 
+  function hash(text) {
+    var h = 5381;
+    for (var i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+    return h.toString(16);
+  }
+
+  function canvasUrl() {
+    var c = document.createElement('canvas');
+    c.width = 220;
+    c.height = 60;
+    var x = c.getContext('2d');
+    x.fillStyle = '#f60';
+    x.fillRect(10, 10, 100, 30);
+    x.fillStyle = '#069';
+    x.font = '18px sans-serif';
+    x.fillText('Container fp 123', 12, 40);
+    return c.toDataURL();
+  }
+
+  async function audioSum() {
+    var ctx = new OfflineAudioContext(1, 5000, 44100);
+    var osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = 10000;
+    var comp = ctx.createDynamicsCompressor();
+    osc.connect(comp);
+    comp.connect(ctx.destination);
+    osc.start(0);
+    var buf = await ctx.startRendering();
+    var d = buf.getChannelData(0);
+    var sum = 0;
+    for (var i = 4500; i < 5000; i++) sum += Math.abs(d[i]);
+    return String(sum);
+  }
+
+  async function checkFp() {
+    var t = clear('fpOut');
+    try {
+      row(t, 'Canvas hash', hash(canvasUrl()));
+      row(t, 'Canvas hash (repeat)', hash(canvasUrl()));
+      var c = document.createElement('canvas');
+      var gl = c.getContext('webgl');
+      var ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      row(t, 'WebGL vendor', ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : 'n/a');
+      row(t, 'WebGL renderer', ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'n/a');
+      row(t, 'Audio sum', await audioSum());
+      row(t, 'Audio sum (repeat)', await audioSum());
+      var div = document.createElement('div');
+      div.style.cssText = 'position:absolute;left:10.3px;top:20.7px;width:123.4px;height:33.3px';
+      document.body.appendChild(div);
+      var r = div.getBoundingClientRect();
+      row(t, 'Rect', [r.x, r.y, r.width, r.height].join(' '));
+      document.body.removeChild(div);
+      row(t, 'hardwareConcurrency', String(navigator.hardwareConcurrency));
+      row(t, 'deviceMemory', String(navigator.deviceMemory));
+      row(t, 'platform', navigator.platform);
+      if (navigator.userAgentData) {
+        row(t, 'UA mobile / platform', navigator.userAgentData.mobile + ' / ' + navigator.userAgentData.platform);
+        var hi = await navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion', 'architecture']);
+        row(t, 'UA high entropy', JSON.stringify(hi));
+      }
+      row(t, 'toDataURL toString', HTMLCanvasElement.prototype.toDataURL.toString());
+    } catch (e) {
+      row(t, 'Error', String(e));
+    }
+  }
+
   function checkWorker() {
     var t = clear('workerOut');
     try {
-      var src = 'postMessage([Intl.DateTimeFormat().resolvedOptions().timeZone, new Date().getTimezoneOffset(), navigator.language])';
+      var src = 'postMessage([Intl.DateTimeFormat().resolvedOptions().timeZone, new Date().getTimezoneOffset(), navigator.language, navigator.hardwareConcurrency])';
       var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
       var w = new Worker(url);
       w.onmessage = function (e) {
         row(t, 'Worker time zone', e.data[0]);
         row(t, 'Worker offset (min)', String(e.data[1]));
         row(t, 'Worker language', e.data[2]);
+        row(t, 'Worker hardwareConcurrency', String(e.data[3]));
         w.terminate();
         URL.revokeObjectURL(url);
       };
@@ -175,19 +269,90 @@
     var t = clear('geoOut');
     row(t, 'Status', 'Requesting...');
     navigator.geolocation.getCurrentPosition(function (p) {
-      t.textContent = '';
+      t = clear('geoOut');
       row(t, 'Result', 'Allowed: ' + p.coords.latitude.toFixed(3) + ', ' + p.coords.longitude.toFixed(3));
     }, function (e) {
-      t.textContent = '';
+      t = clear('geoOut');
       row(t, 'Result', 'Denied or failed (code ' + e.code + '): ' + e.message);
     }, { timeout: 15000 });
   }
 
-  function runAll() {
+  function report() {
+    var out = {};
+    Object.keys(data).forEach(function (k) {
+      if (k.indexOf('geo / Status') !== 0) out[k] = data[k];
+    });
+    return JSON.stringify(out, null, 1);
+  }
+
+  function copyReport() {
+    var box = document.getElementById('mine');
+    box.value = report();
+    box.focus();
+    box.select();
+    var done = function () { document.getElementById('copy').textContent = 'Copied'; };
+    var fail = function () { document.getElementById('copy').textContent = 'Select and copy manually'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(box.value).then(done, function () {
+        try { document.execCommand('copy') ? done() : fail(); } catch (e) { fail(); }
+      });
+    } else {
+      try { document.execCommand('copy') ? done() : fail(); } catch (e) { fail(); }
+    }
+    setTimeout(function () { document.getElementById('copy').textContent = 'Copy report'; }, 2000);
+  }
+
+  function compare() {
+    var sum = document.getElementById('cmpSum');
+    var t = document.getElementById('cmpOut');
+    t.textContent = '';
+    var other;
+    try {
+      other = JSON.parse(document.getElementById('other').value);
+    } catch (e) {
+      sum.textContent = 'Invalid report: ' + e;
+      return;
+    }
+    var mine = JSON.parse(report());
+    document.getElementById('mine').value = JSON.stringify(mine, null, 1);
+    var keys = Object.keys(mine);
+    Object.keys(other).forEach(function (k) {
+      if (keys.indexOf(k) === -1) keys.push(k);
+    });
+    var same = 0;
+    var diff = 0;
+    var head = document.createElement('tr');
+    ['Item', 'This browser', 'Other browser', ''].forEach(function (h) {
+      var th = document.createElement('td');
+      th.textContent = h;
+      th.style.fontWeight = '600';
+      head.appendChild(th);
+    });
+    t.appendChild(head);
+    keys.forEach(function (k) {
+      var a = k in mine ? mine[k] : 'n/a';
+      var b = k in other ? other[k] : 'n/a';
+      var eq = a === b;
+      if (eq) same++; else diff++;
+      var tr = document.createElement('tr');
+      var cells = [k, a, b, eq ? 'SAME' : 'DIFF'];
+      cells.forEach(function (v, i) {
+        var td = document.createElement('td');
+        td.textContent = v;
+        if (i === 3) td.className = eq ? 'pass' : 'fail';
+        tr.appendChild(td);
+      });
+      t.appendChild(tr);
+    });
+    sum.textContent = 'SAME: ' + same + '   DIFF: ' + diff;
+  }
+
+  async function runAll() {
     checkZone();
     checkLang();
     checkUa();
     checkWorker();
+    await checkFp();
   }
 
   document.getElementById('run').onclick = runAll;
@@ -197,8 +362,10 @@
     checkStore();
   };
   document.getElementById('geo').onclick = checkGeo;
-  runAll();
+  document.getElementById('copy').onclick = copyReport;
+  document.getElementById('cmp').onclick = compare;
   checkStore();
+  runAll();
 </script>
 </body>
 </html>
