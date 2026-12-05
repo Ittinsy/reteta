@@ -62,7 +62,9 @@ class ContainerActivity : ComponentActivity() {
             return
         }
         if (!Profiles.supported()) {
-            Toast.makeText(this, "This WebView version does not support containers", Toast.LENGTH_LONG).show()
+            val pkg = WebViewCompat.getCurrentWebViewPackage(this)
+            val text = "WebView ${pkg?.packageName} ${pkg?.versionName} missing: ${Profiles.missing().joinToString()}"
+            Toast.makeText(this, text, Toast.LENGTH_LONG).show()
             finish()
             return
         }
