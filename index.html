@@ -45,8 +45,29 @@
 <p>Open in two containers: every value here must differ between them. Reopen the same container: every value must stay the same. The two repeat rows must always match.</p>
 <table id="fpOut"></table>
 
-<h2>Worker (known gap, expected to show the device time zone)</h2>
+<h2>Privacy</h2>
+<p>WebRTC: with Allow, public (srflx) and raw host addresses may appear. With Filter, only relay and .local addresses may appear. With Block, there is no RTCPeerConnection.</p>
+<table id="privacyOut"></table>
+
+<h2>Display</h2>
+<p>With Desktop site on, the layout width should be about 1280, and pinch zoom must work on this page.</p>
+<table id="displayOut"></table>
+
+<h2>Worker</h2>
+<p>Every value must match the main thread. With the Worker switch off in the container settings, the device values show instead.</p>
 <table id="workerOut"></table>
+
+<h2>Upload</h2>
+<input id="file" type="file" multiple>
+<table id="uploadOut"></table>
+
+<h2>Download</h2>
+<p>Press each button, then open Downloads in the browser menu. Each file must show Done and open from the Downloads folder.</p>
+<button id="dlText">Blob text</button>
+<button id="dlBig">Blob 5 MB</button>
+<button id="dlData">data: text</button>
+<button id="dlB64">data: base64</button>
+<p id="dlStatus"></p>
 
 <h2>Isolation</h2>
 <p>Open this page in two containers. The visitor ID must differ between them, and must stay the same when you reopen the same container.</p>
@@ -136,12 +157,15 @@
     var lang = document.getElementById('lang').value.trim();
     row(t, 'navigator.language', navigator.language, navigator.language === lang);
     row(t, 'navigator.languages', JSON.stringify(navigator.languages), navigator.languages[0] === lang);
-    row(t, 'Intl default locale', new Intl.DateTimeFormat().resolvedOptions().locale);
+    row(t, 'Intl.DateTimeFormat locale', new Intl.DateTimeFormat().resolvedOptions().locale, new Intl.DateTimeFormat().resolvedOptions().locale === lang);
+    row(t, 'Intl.NumberFormat locale', new Intl.NumberFormat().resolvedOptions().locale, new Intl.NumberFormat().resolvedOptions().locale === lang);
+    row(t, 'Intl.Collator locale', new Intl.Collator().resolvedOptions().locale, [lang, lang.split('-')[0]].indexOf(new Intl.Collator().resolvedOptions().locale) !== -1);
+    row(t, 'Intl.PluralRules locale', new Intl.PluralRules().resolvedOptions().locale, [lang, lang.split('-')[0]].indexOf(new Intl.PluralRules().resolvedOptions().locale) !== -1);
     row(t, 'Number format sample', (1234567.89).toLocaleString());
     row(t, 'Accept-Language header', 'Not readable from page scripts. Check it with a header echo page.');
   }
 
-  function checkUa() {
+  async function checkUa() {
     var t = clear('uaOut');
     var ua = navigator.userAgent;
     row(t, 'navigator.userAgent', ua);
@@ -149,6 +173,13 @@
     row(t, 'No "Version/4.0"', String(ua.indexOf('Version/4.0') === -1), ua.indexOf('Version/4.0') === -1);
     row(t, 'Reduced platform "Android 10; K"', String(ua.indexOf('Android 10; K') !== -1), ua.indexOf('Android 10; K') !== -1);
     row(t, 'userAgentData brands', navigator.userAgentData ? JSON.stringify(navigator.userAgentData.brands) : 'Not available');
+    if (!navigator.userAgentData) return;
+    var hi = await navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion', 'architecture', 'bitness', 'fullVersionList', 'uaFullVersion']);
+    row(t, 'No WebView brand', String(JSON.stringify(hi.brands) + JSON.stringify(hi.fullVersionList)).indexOf('WebView') === -1, JSON.stringify(hi.brands || []).indexOf('WebView') === -1 && JSON.stringify(hi.fullVersionList || []).indexOf('WebView') === -1);
+    row(t, 'platformVersion', String(hi.platformVersion), !!hi.platformVersion);
+    row(t, 'fullVersionList', JSON.stringify(hi.fullVersionList));
+    row(t, 'model / architecture / bitness', [hi.model, hi.architecture, hi.bitness].join(' / '));
+    row(t, 'Request headers Sec-CH-UA', 'Not readable from page scripts. Check them with a header echo page.');
   }
 
   function hash(text) {
@@ -209,8 +240,6 @@
       row(t, 'platform', navigator.platform);
       if (navigator.userAgentData) {
         row(t, 'UA mobile / platform', navigator.userAgentData.mobile + ' / ' + navigator.userAgentData.platform);
-        var hi = await navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion', 'architecture']);
-        row(t, 'UA high entropy', JSON.stringify(hi));
       }
       row(t, 'toDataURL toString', HTMLCanvasElement.prototype.toDataURL.toString());
     } catch (e) {
@@ -218,24 +247,132 @@
     }
   }
 
-  function checkWorker() {
-    var t = clear('workerOut');
-    try {
-      var src = 'postMessage([Intl.DateTimeFormat().resolvedOptions().timeZone, new Date().getTimezoneOffset(), navigator.language, navigator.hardwareConcurrency])';
+  function runWorker(options) {
+    return new Promise(function (resolve) {
+      var src = 'postMessage({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, off: new Date(2025, 6, 15, 12).getTimezoneOffset(), lang: navigator.language, loc: Intl.DateTimeFormat().resolvedOptions().locale, nf: new Intl.NumberFormat().resolvedOptions().locale, cores: navigator.hardwareConcurrency, mem: navigator.deviceMemory, ua: navigator.userAgent })';
       var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
-      var w = new Worker(url);
+      var w;
+      var timer = setTimeout(function () {
+        try { w.terminate(); } catch (e) {}
+        resolve(null);
+      }, 4000);
+      try {
+        w = new Worker(url, options);
+      } catch (e) {
+        clearTimeout(timer);
+        resolve(null);
+        return;
+      }
       w.onmessage = function (e) {
-        row(t, 'Worker time zone', e.data[0]);
-        row(t, 'Worker offset (min)', String(e.data[1]));
-        row(t, 'Worker language', e.data[2]);
-        row(t, 'Worker hardwareConcurrency', String(e.data[3]));
+        clearTimeout(timer);
         w.terminate();
         URL.revokeObjectURL(url);
+        resolve(e.data);
       };
-      w.onerror = function () { row(t, 'Worker', 'Could not start'); };
-    } catch (e) {
-      row(t, 'Worker', String(e));
+      w.onerror = function () {
+        clearTimeout(timer);
+        resolve(null);
+      };
+    });
+  }
+
+  async function checkWorker() {
+    var t = clear('workerOut');
+    var jul = new Date(Date.UTC(2025, 6, 15, 12));
+    var mainOffset = jul.getTimezoneOffset();
+    var mainLoc = new Intl.DateTimeFormat().resolvedOptions().locale;
+    var kinds = [['Classic', undefined], ['Module', { type: 'module' }]];
+    for (var i = 0; i < kinds.length; i++) {
+      var r = await runWorker(kinds[i][1]);
+      var n = kinds[i][0] + ' worker ';
+      if (!r) {
+        row(t, n + 'start', 'Could not start (a page policy may block blob workers)', false);
+        continue;
+      }
+      row(t, n + 'time zone', r.tz, r.tz === Intl.DateTimeFormat().resolvedOptions().timeZone);
+      row(t, n + 'offset in July (min)', String(r.off), r.off === mainOffset);
+      row(t, n + 'language', r.lang, r.lang === navigator.language);
+      row(t, n + 'Intl locale', r.loc + ' / ' + r.nf, r.loc === mainLoc && r.nf === new Intl.NumberFormat().resolvedOptions().locale);
+      row(t, n + 'hardwareConcurrency', String(r.cores), r.cores === navigator.hardwareConcurrency);
+      row(t, n + 'deviceMemory', String(r.mem), r.mem === navigator.deviceMemory);
+      row(t, n + 'userAgent', r.ua, r.ua === navigator.userAgent);
     }
+  }
+
+  function checkPrivacy() {
+    if (typeof RTCPeerConnection === 'undefined') {
+      var u = clear('privacyOut');
+      row(u, 'navigator.doNotTrack', String(navigator.doNotTrack));
+      row(u, 'RTCPeerConnection', 'Not available');
+      return Promise.resolve();
+    }
+    return new Promise(function (resolve) {
+      var found = [];
+      var pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+      pc.createDataChannel('x');
+      pc.onicecandidate = function (e) {
+        if (e.candidate && e.candidate.candidate) found.push(e.candidate.candidate.split(' '));
+      };
+      pc.createOffer().then(function (o) { return pc.setLocalDescription(o); });
+      setTimeout(function () {
+        var sdp = pc.localDescription ? pc.localDescription.sdp.split('\r\n').filter(function (l) { return l.indexOf('a=candidate:') === 0; }).length : 0;
+        pc.close();
+        var t = clear('privacyOut');
+        row(t, 'navigator.doNotTrack', String(navigator.doNotTrack));
+        var types = found.map(function (p) { return p[7] + ' ' + p[4]; });
+        row(t, 'ICE candidates', String(found.length));
+        row(t, 'Candidate list', types.join('; ') || 'none');
+        row(t, 'Public srflx seen', String(found.some(function (p) { return p[7] === 'srflx'; })));
+        row(t, 'Raw host IP seen', String(found.some(function (p) { return p[7] === 'host' && !/\.local$/i.test(p[4]); })));
+        row(t, 'Candidate lines in SDP', String(sdp));
+        resolve();
+      }, 3500);
+    });
+  }
+
+  function checkDisplay() {
+    var t = clear('displayOut');
+    var metas = document.querySelectorAll('meta[name="viewport"]');
+    var content = Array.prototype.map.call(metas, function (m) { return m.getAttribute('content'); }).join(' | ');
+    row(t, 'Viewport meta', content || 'none');
+    row(t, 'window.innerWidth', String(window.innerWidth));
+    row(t, 'screen size', screen.width + ' x ' + screen.height);
+    row(t, 'devicePixelRatio', String(window.devicePixelRatio));
+    row(t, 'visualViewport.scale', window.visualViewport ? String(window.visualViewport.scale) : 'n/a');
+    row(t, 'maxTouchPoints', String(navigator.maxTouchPoints));
+  }
+
+  function checkUpload() {
+    var t = clear('uploadOut');
+    var files = document.getElementById('file').files;
+    if (!files.length) {
+      row(t, 'Status', 'Choose a file');
+      return;
+    }
+    Array.prototype.forEach.call(files, function (f, i) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        row(t, 'File ' + (i + 1), f.name + ', ' + f.size + ' bytes, read ' + reader.result.byteLength + ' bytes', reader.result.byteLength === f.size);
+      };
+      reader.onerror = function () { row(t, 'File ' + (i + 1), f.name + ' could not be read', false); };
+      reader.readAsArrayBuffer(f);
+    });
+  }
+
+  function saveLink(href, name) {
+    var a = document.createElement('a');
+    a.href = href;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    document.getElementById('dlStatus').textContent = 'Started ' + name + '. Open Downloads in the browser menu.';
+  }
+
+  function saveBlob(parts, name) {
+    var url = URL.createObjectURL(new Blob(parts, { type: 'application/octet-stream' }));
+    saveLink(url, name);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
   }
 
   function readCookie(name) {
@@ -350,9 +487,11 @@
   async function runAll() {
     checkZone();
     checkLang();
-    checkUa();
-    checkWorker();
+    checkDisplay();
+    await checkUa();
     await checkFp();
+    await checkWorker();
+    await checkPrivacy();
   }
 
   document.getElementById('run').onclick = runAll;
@@ -362,6 +501,14 @@
     checkStore();
   };
   document.getElementById('geo').onclick = checkGeo;
+  document.getElementById('file').onchange = checkUpload;
+  document.getElementById('dlText').onclick = function () { saveBlob(['blob test'], 'blob-test.txt'); };
+  document.getElementById('dlBig').onclick = function () {
+    var chunk = new Uint8Array(1048576);
+    saveBlob([chunk, chunk, chunk, chunk, chunk], 'blob-5mb.bin');
+  };
+  document.getElementById('dlData').onclick = function () { saveLink('data:text/plain;charset=utf-8,' + encodeURIComponent('data url test'), 'data-test.txt'); };
+  document.getElementById('dlB64').onclick = function () { saveLink('data:application/octet-stream;base64,SGVsbG8gd29ybGQ=', 'data-base64.bin'); };
   document.getElementById('copy').onclick = copyReport;
   document.getElementById('cmp').onclick = compare;
   checkStore();
