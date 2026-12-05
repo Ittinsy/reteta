@@ -203,4 +203,220 @@
     Object.defineProperty(Navigator.prototype, 'language', { get: function () { return LANGS[0]; }, configurable: true, enumerable: true });
     Object.defineProperty(Navigator.prototype, 'languages', { get: function () { return langs; }, configurable: true, enumerable: true });
   }
+
+  var SEED = __SEED__ >>> 0;
+  var DESKTOP = __DESKTOP__;
+
+  function hash(a, b) {
+    var x = (a ^ Math.imul(b + 1, 0x9e3779b1)) >>> 0;
+    x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+    x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+    return (x ^ (x >>> 16)) >>> 0;
+  }
+
+  var masked = new WeakMap();
+  var nativeToString = Function.prototype.toString;
+  var maskedToString = new Proxy(nativeToString, {
+    apply: function (target, self, args) {
+      var original = masked.get(self);
+      return Reflect.apply(target, original === undefined ? self : original, args);
+    }
+  });
+  masked.set(maskedToString, nativeToString);
+  Object.defineProperty(Function.prototype, 'toString', { value: maskedToString, writable: true, configurable: true, enumerable: false });
+
+  function disguise(fn, original, name) {
+    Object.defineProperty(fn, 'name', { value: name, configurable: true });
+    Object.defineProperty(fn, 'length', { value: original.length, configurable: true });
+    masked.set(fn, original);
+    return fn;
+  }
+
+  function wrap(obj, name, make) {
+    if (!obj) return;
+    var d = Object.getOwnPropertyDescriptor(obj, name);
+    if (!d || typeof d.value !== 'function') return;
+    var fn = disguise(make(d.value), d.value, name);
+    Object.defineProperty(obj, name, { value: fn, writable: d.writable, configurable: d.configurable, enumerable: d.enumerable });
+  }
+
+  function wrapGet(obj, name, make) {
+    if (!obj) return;
+    var d = Object.getOwnPropertyDescriptor(obj, name);
+    if (!d || !d.get) return;
+    var fn = disguise(make(d.get), d.get, 'get ' + name);
+    Object.defineProperty(obj, name, { get: fn, set: d.set, configurable: d.configurable, enumerable: d.enumerable });
+  }
+
+  var CORES = [4, 6, 8][hash(SEED, 1) % 3];
+  var MEMORY = [4, 8][hash(SEED, 2) % 2];
+  if (typeof Navigator !== 'undefined') {
+    wrapGet(Navigator.prototype, 'hardwareConcurrency', function () { return function () { return CORES; }; });
+    wrapGet(Navigator.prototype, 'deviceMemory', function () { return function () { return MEMORY; }; });
+    if (DESKTOP) {
+      wrapGet(Navigator.prototype, 'platform', function () { return function () { return 'Linux x86_64'; }; });
+    }
+  }
+
+  if (typeof NavigatorUAData !== 'undefined' && navigator.userAgentData) {
+    var realUAD = navigator.userAgentData;
+    var nativeHigh = NavigatorUAData.prototype.getHighEntropyValues;
+    var fixBrands = function (list) {
+      return list.map(function (b) {
+        return b.brand === 'Android WebView' ? { brand: 'Google Chrome', version: b.version } : b;
+      });
+    };
+    var uadBrands = Object.freeze(fixBrands(realUAD.brands).map(function (b) { return Object.freeze(b); }));
+    var uadMobile = !DESKTOP && realUAD.mobile;
+    var uadPlatform = DESKTOP ? 'Linux' : realUAD.platform;
+    var uad = Object.create(NavigatorUAData.prototype);
+    var uadHigh = disguise(function getHighEntropyValues(hints) {
+      return nativeHigh.call(realUAD, hints).then(function (v) {
+        if (v.brands) v.brands = fixBrands(v.brands);
+        if (v.fullVersionList) v.fullVersionList = fixBrands(v.fullVersionList);
+        v.mobile = uadMobile;
+        v.platform = uadPlatform;
+        if (DESKTOP) {
+          v.model = '';
+          v.architecture = 'x86';
+          v.bitness = '64';
+        }
+        return v;
+      });
+    }, nativeHigh, 'getHighEntropyValues');
+    var uadJson = disguise(function toJSON() {
+      return { brands: uadBrands.slice(), mobile: uadMobile, platform: uadPlatform };
+    }, NavigatorUAData.prototype.toJSON, 'toJSON');
+    Object.defineProperty(uad, 'brands', { value: uadBrands, enumerable: true });
+    Object.defineProperty(uad, 'mobile', { value: uadMobile, enumerable: true });
+    Object.defineProperty(uad, 'platform', { value: uadPlatform, enumerable: true });
+    Object.defineProperty(uad, 'getHighEntropyValues', { value: uadHigh });
+    Object.defineProperty(uad, 'toJSON', { value: uadJson });
+    wrapGet(Navigator.prototype, 'userAgentData', function () { return function () { return uad; }; });
+  }
+
+  var STEP = 53;
+
+  function noisePixels(data) {
+    var count = data.length >>> 2;
+    for (var p = SEED % STEP; p < count; p += STEP) {
+      var i = p << 2;
+      if (data[i + 3] === 0) continue;
+      var r = hash(SEED, p);
+      var c = i + r % 3;
+      data[c] = data[c] + ((r & 4) ? 1 : -1);
+    }
+  }
+
+  var nGetImageData = typeof CanvasRenderingContext2D !== 'undefined' ? CanvasRenderingContext2D.prototype.getImageData : null;
+
+  function noisyCopy(canvas) {
+    var w = canvas.width;
+    var h = canvas.height;
+    if (!w || !h) return canvas;
+    var copy = document.createElement('canvas');
+    copy.width = w;
+    copy.height = h;
+    var ctx = copy.getContext('2d');
+    ctx.drawImage(canvas, 0, 0);
+    var img = nGetImageData.call(ctx, 0, 0, w, h);
+    noisePixels(img.data);
+    ctx.putImageData(img, 0, 0);
+    return copy;
+  }
+
+  function noisyCanvas(canvas) {
+    try { return noisyCopy(canvas); } catch (e) { return canvas; }
+  }
+
+  if (nGetImageData) {
+    wrap(CanvasRenderingContext2D.prototype, 'getImageData', function (orig) {
+      return function getImageData() {
+        var img = orig.apply(this, arguments);
+        noisePixels(img.data);
+        return img;
+      };
+    });
+  }
+  if (typeof HTMLCanvasElement !== 'undefined') {
+    wrap(HTMLCanvasElement.prototype, 'toDataURL', function (orig) {
+      return function toDataURL() { return orig.apply(noisyCanvas(this), arguments); };
+    });
+    wrap(HTMLCanvasElement.prototype, 'toBlob', function (orig) {
+      return function toBlob() { return orig.apply(noisyCanvas(this), arguments); };
+    });
+  }
+
+  var ADRENO = [619, 630, 640, 650, 660, 730, 740];
+  var MALI = [57, 68, 72, 76, 77, 78, 710, 715];
+  function gpuName(text) {
+    return text
+      .replace(/(Adreno \(TM\) )\d+/, function (m, a) { return a + ADRENO[hash(SEED, 3) % ADRENO.length]; })
+      .replace(/(Mali-G)\d+/, function (m, a) { return a + MALI[hash(SEED, 4) % MALI.length]; });
+  }
+  [typeof WebGLRenderingContext !== 'undefined' ? WebGLRenderingContext : null,
+    typeof WebGL2RenderingContext !== 'undefined' ? WebGL2RenderingContext : null].forEach(function (ctor) {
+    if (!ctor) return;
+    wrap(ctor.prototype, 'getParameter', function (orig) {
+      return function getParameter(pname) {
+        var v = orig.apply(this, arguments);
+        return pname === 0x9246 && typeof v === 'string' ? gpuName(v) : v;
+      };
+    });
+  });
+
+  function perturbAudio(arr, offset) {
+    var first = (71 - offset % 71) % 71;
+    for (var i = first; i < arr.length; i += 71) {
+      arr[i] += (hash(SEED, offset + i) & 1 ? 1 : -1) * 1e-7;
+    }
+  }
+  if (typeof AudioBuffer !== 'undefined') {
+    var touched = new WeakSet();
+    wrap(AudioBuffer.prototype, 'getChannelData', function (orig) {
+      return function getChannelData() {
+        var arr = orig.apply(this, arguments);
+        if (!touched.has(arr.buffer)) {
+          touched.add(arr.buffer);
+          perturbAudio(arr, 0);
+        }
+        return arr;
+      };
+    });
+    wrap(AudioBuffer.prototype, 'copyFromChannel', function (orig) {
+      return function copyFromChannel(dest, channel, start) {
+        orig.apply(this, arguments);
+        perturbAudio(dest, start | 0);
+      };
+    });
+  }
+  if (typeof AnalyserNode !== 'undefined') {
+    wrap(AnalyserNode.prototype, 'getFloatFrequencyData', function (orig) {
+      return function getFloatFrequencyData(arr) {
+        orig.apply(this, arguments);
+        for (var i = 0; i < arr.length; i++) arr[i] += ((hash(SEED, i) % 2001) - 1000) / 1e6;
+      };
+    });
+  }
+
+  var RX = ((hash(SEED, 5) % 2001) - 1000) / 1e6;
+  var RY = ((hash(SEED, 6) % 2001) - 1000) / 1e6;
+  var RW = ((hash(SEED, 7) % 2001) - 1000) / 1e6;
+  var RH = ((hash(SEED, 8) % 2001) - 1000) / 1e6;
+  function jitter(r) {
+    return new DOMRect(r.x + RX, r.y + RY, r.width + RW, r.height + RH);
+  }
+  [typeof Element !== 'undefined' ? Element : null, typeof Range !== 'undefined' ? Range : null].forEach(function (ctor) {
+    if (!ctor) return;
+    wrap(ctor.prototype, 'getBoundingClientRect', function (orig) {
+      return function getBoundingClientRect() { return jitter(orig.apply(this, arguments)); };
+    });
+    wrap(ctor.prototype, 'getClientRects', function (orig) {
+      return function getClientRects() {
+        var list = Array.prototype.map.call(orig.apply(this, arguments), jitter);
+        Object.defineProperty(list, 'item', { value: function item(i) { return list[i] || null; } });
+        return list;
+      };
+    });
+  });
 })();

@@ -28,7 +28,7 @@ object ContainerRuntime {
         if (activities[id]?.get() === activity) {
             activities.remove(id)
             running = running - id
-            Profiles.purgePending(activity.applicationContext)
+            Profiles.cleanup(activity.applicationContext)
         }
     }
 
@@ -54,7 +54,7 @@ object ContainerRuntime {
             .filter { it.taskInfo.baseIntent.data == uriOf(id) }
             .forEach { it.finishAndRemoveTask() }
         store.delete(id)
-        Profiles.delete(context, id)
+        Profiles.cleanup(context)
         Shortcut.disable(context, id)
     }
 

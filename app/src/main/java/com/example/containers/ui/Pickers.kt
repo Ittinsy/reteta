@@ -29,10 +29,6 @@ import androidx.compose.ui.window.DialogProperties
 
 data class Option(val value: String, val label: String)
 
-/**
- * Read-only field that opens a searchable list. With allowCreate the typed text can be used as a custom value
- * (same as the "filterable + allow-create" select on the desktop version).
- */
 @Composable
 fun PickerField(
     label: String,
@@ -51,10 +47,9 @@ fun PickerField(
             readOnly = true,
             singleLine = true,
             label = { Text(label) },
-            trailingIcon = { Text("▾", color = Ec.Muted) },
+            trailingIcon = { Text("v", color = Ec.Muted) },
             modifier = Modifier.fillMaxWidth(),
         )
-        // Transparent layer on top so a tap anywhere on the field opens the list.
         Box(Modifier.matchParentSize().clickable { open = true })
     }
     if (open) {

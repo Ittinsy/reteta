@@ -36,14 +36,14 @@ object Shortcut {
         val size = 432
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.HSVToColor(floatArrayOf((c.id * 47 % 360).toFloat(), 0.55f, 0.75f)))
+        canvas.drawColor(Color.HSVToColor(floatArrayOf((c.slot * 47 % 360).toFloat(), 0.55f, 0.75f)))
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = size * 0.4f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.DEFAULT_BOLD
         }
-        canvas.drawText(c.id.toString(), size / 2f, size / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
+        canvas.drawText(c.slot.toString(), size / 2f, size / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
         return IconCompat.createWithAdaptiveBitmap(bitmap)
     }
 }

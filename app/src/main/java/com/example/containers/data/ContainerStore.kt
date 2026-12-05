@@ -3,19 +3,22 @@ package com.example.containers.data
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
+import java.security.SecureRandom
 
 class ContainerStore(context: Context) {
     private val root = File(context.filesDir, "containers").also { it.mkdirs() }
     private val lastId = File(root, ".last-id")
 
-    private fun dirOf(id: Int) = File(root, id.toString())
-    private fun cfgOf(id: Int) = File(dirOf(id), "config.json")
+    fun dir(id: Int) = File(root, id.toString())
+    private fun cfgOf(id: Int) = File(dir(id), "config.json")
 
-    private fun ids(): List<Int> = root.listFiles()?.mapNotNull { it.name.toIntOrNull() } ?: emptyList()
+    fun ids(): List<Int> = root.listFiles()?.mapNotNull { it.name.toIntOrNull() } ?: emptyList()
 
-    fun list(): List<Container> = ids().mapNotNull { get(it) }.sortedBy { it.id }
+    fun list(): List<Container> = ids().sorted().mapNotNull { get(it) }.sortedBy { it.slot }
 
-    fun get(id: Int): Container? = try {
+    fun get(id: Int): Container? = read(id)?.let { fill(it) }
+
+    private fun read(id: Int): Container? = try {
         val j = JSONObject(cfgOf(id).readText())
         normalize(
             Container(
@@ -26,11 +29,34 @@ class ContainerStore(context: Context) {
                 timezone = j.optString("timezone"),
                 geo = j.optString("geo"),
                 homepage = j.optString("homepage"),
+                slot = j.optInt("slot"),
+                seed = j.optInt("seed"),
             )
         )
     } catch (e: Exception) {
         null
     }
+
+    private fun fill(c: Container): Container {
+        if (c.slot > 0 && c.seed != 0) return c
+        val filled = normalize(
+            c.copy(
+                slot = if (c.slot > 0) c.slot else freeSlot(),
+                seed = if (c.seed != 0) c.seed else newSeed(),
+            )
+        )
+        save(filled)
+        return filled
+    }
+
+    private fun freeSlot(): Int {
+        val used = ids().mapNotNull { read(it)?.slot }.toSet()
+        var slot = 1
+        while (slot in used) slot++
+        return slot
+    }
+
+    private fun newSeed(): Int = SecureRandom().nextInt().let { if (it == 0) 1 else it }
 
     fun create(template: Container, count: Int) {
         val used = lastId.takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: 0
@@ -38,19 +64,21 @@ class ContainerStore(context: Context) {
         repeat(count.coerceIn(1, 50)) {
             id++
             val prefix = template.name.trim().ifBlank { "Browser" }
-            save(normalize(template.copy(id = id, name = "$prefix $id")))
+            val slot = freeSlot()
+            save(normalize(template.copy(id = id, slot = slot, seed = newSeed(), name = "$prefix $slot")))
         }
         lastId.writeText(id.toString())
     }
 
     fun update(c: Container) {
-        if (cfgOf(c.id).exists()) save(normalize(c))
+        val old = read(c.id) ?: return
+        save(normalize(c.copy(slot = old.slot, seed = old.seed)))
     }
 
-    fun delete(id: Int): Boolean = dirOf(id).deleteRecursively()
+    fun delete(id: Int): Boolean = dir(id).deleteRecursively()
 
     private fun save(c: Container) {
-        dirOf(c.id).mkdirs()
+        dir(c.id).mkdirs()
         val j = JSONObject()
             .put("name", c.name)
             .put("country", c.country)
@@ -58,6 +86,8 @@ class ContainerStore(context: Context) {
             .put("timezone", c.timezone)
             .put("geo", c.geo)
             .put("homepage", c.homepage)
+            .put("slot", c.slot)
+            .put("seed", c.seed)
         cfgOf(c.id).writeText(j.toString(2))
     }
 
@@ -69,5 +99,7 @@ class ContainerStore(context: Context) {
         timezone = c.timezone.ifBlank { "America/New_York" },
         geo = if (c.geo == "ask") "ask" else "deny",
         homepage = c.homepage.trim(),
+        slot = c.slot,
+        seed = c.seed,
     )
 }

@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Solid button. Pass Ec.Success / Ec.Warning / Ec.Danger for the other variants. */
 @Composable
 fun EcButton(
     text: String,
@@ -40,7 +39,6 @@ fun EcButton(
     }
 }
 
-/** Plain (outlined) button, used for Edit / Cancel. */
 @Composable
 fun EcPlainButton(
     text: String,

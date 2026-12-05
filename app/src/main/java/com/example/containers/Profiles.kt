@@ -3,7 +3,7 @@ package com.example.containers
 import android.content.Context
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
-import java.io.File
+import com.example.containers.data.ContainerStore
 
 object Profiles {
     private val REQUIRED = listOf(
@@ -11,20 +11,21 @@ object Profiles {
         WebViewFeature.DOCUMENT_START_SCRIPT,
     )
 
+    private val OWNED = Regex("c\\d+")
+
     fun name(id: Int) = "c$id"
 
     fun supported() = REQUIRED.all { WebViewFeature.isFeatureSupported(it) }
 
-    fun delete(context: Context, id: Int) {
-        if (!supported()) return
-        if (!tryDelete(name(id))) pending(context).appendText(name(id) + "\n")
+    fun purge(context: Context): Boolean {
+        if (!supported()) return true
+        val live = ContainerStore(context).ids().map { name(it) }.toSet()
+        val stale = ProfileStore.getInstance().allProfileNames.filter { OWNED.matches(it) && it !in live }
+        return stale.filterNot { tryDelete(it) }.isEmpty()
     }
 
-    fun purgePending(context: Context) {
-        val file = pending(context)
-        if (!file.exists() || !supported()) return
-        val left = file.readLines().filter { it.isNotBlank() }.filterNot { tryDelete(it) }
-        if (left.isEmpty()) file.delete() else file.writeText(left.joinToString("\n", postfix = "\n"))
+    fun cleanup(context: Context) {
+        if (!purge(context)) CleanupService.schedule(context)
     }
 
     private fun tryDelete(name: String) = try {
@@ -33,6 +34,4 @@ object Profiles {
     } catch (e: IllegalStateException) {
         false
     }
-
-    private fun pending(context: Context) = File(context.filesDir, "pending-profiles")
 }

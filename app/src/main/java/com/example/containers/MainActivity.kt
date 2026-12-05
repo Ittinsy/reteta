@@ -16,7 +16,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
         )
-        Profiles.purgePending(applicationContext)
+        Profiles.cleanup(applicationContext)
         val store = ContainerStore(applicationContext)
         setContent {
             ContainersTheme { App(store) }

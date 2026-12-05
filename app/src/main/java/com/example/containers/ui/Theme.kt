@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/** Flat, utilitarian palette (Element Plus style): white surface, thin grey borders, 4dp corners. */
 object Ec {
     val Primary = Color(0xFF409EFF)
     val Success = Color(0xFF67C23A)

@@ -119,7 +119,7 @@ private fun ContainerCard(
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
-                    "#${c.id}  ${c.name}",
+                    "#${c.slot}  ${c.name}",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Ec.Text,

@@ -1,15 +1,13 @@
 package com.example.containers.data
 
-/**
- * One container = one isolated browsing identity.
- * Only fields that can actually be honoured on Android are kept here.
- */
 data class Container(
     val id: Int,
     val name: String,
-    val country: String = "US",            // preset code, or "custom"
+    val country: String = "US",
     val lang: String = "en-US",
     val timezone: String = "America/New_York",
-    val geo: String = "deny",              // "deny" | "ask"
+    val geo: String = "deny",
     val homepage: String = "",
+    val slot: Int = 0,
+    val seed: Int = 0,
 )
